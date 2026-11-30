@@ -1,7 +1,6 @@
 import os
 import pandas as pd
 import matplotlib.pyplot as plt
-from matplotlib.table import Table
 
 class ConnectionData:
     """
@@ -17,10 +16,10 @@ class ConnectionData:
         duration (int): The duration of the capture in milliseconds.
         rcwnd (list[int]): The receiver's congestion window.
         average_rcwnd (float): The average receiver's congestion window.
-        throughput (list[float]): The server-to-client TCP payload rate.
-        average_throughput (float): The average server-to-client TCP payload rate.
-        total_throughput (float): The total server-to-client TCP payload, in kbit.
-        max_throughput (float): The maximum server-to-client TCP payload rate.
+        throughput (list[int]): The throughput for each packet.
+        average_throughput (float): The average throughput.
+        total_throughput (float): The total throughput.
+        max_throughput (float): The maximum throughput.
         average_use (float): The average efficiency of the connection.
         rtt (list[int]): The round-trip time for packets.
         average_rtt (float): The average round-trip time.
@@ -44,10 +43,10 @@ class ConnectionData:
     duration = None # milliseconds
     rcwnd = None # bytes
     average_rcwnd = None # bytes
-    throughput = None # kbit per second
-    average_throughput = None # kbit per second
-    total_throughput = None # kbit of TCP payload, including retransmissions
-    max_throughput = None # kbit per second
+    throughput = None # kb per second
+    average_throughput = None # kb per second
+    total_throughput = None # kb
+    max_throughput = None # kb per second
     average_use = None #eta, %
     rtt = None # milliseconds
     average_rtt = None # milliseconds
@@ -64,9 +63,8 @@ class ConnectionData:
             f"duration:\t\t{self.duration} ms\n"
             f"average_rcwnd:\t\t{self.average_rcwnd:.2f} bytes\n"
             f"average_throughput:\t{self.average_throughput:.2f} kb/s\n"
-            f"total_throughput:\t{self.total_throughput:.2f} kbit\n"
+            f"total_throughput:\t{self.total_throughput:.2f} kb\n"
             f"max_throughput:\t\t{self.max_throughput:.2f} kb/s\n"
-            f"total_payload:\t\t{self.total_throughput:.2f} kbit\n"
             f"average_use:\t\t{self.average_use:.2f} %\n"
             f"average_rtt:\t\t{self.average_rtt:.2f} ms\n"
             f"average_srtt:\t\t{self.average_srtt:.2f} ms\n"
@@ -84,12 +82,11 @@ def analyze_data(file : str, exp_name : str) -> ConnectionData :
         ConnectionData: An object containing the analyzed data and computed metrics.
     The function performs the following analyses:
         - Extracts the experiment name from the file name.
-        - Calculates the duration from the first to last TCP packet.
+        - Calculates the duration of the capture in milliseconds.
         - Computes the round-trip time (RTT) for packets.
         - Removes client-to-server packets from the dataset.
         - Calculates the receiver's congestion window (rcwnd) and its average.
-        - Calculates total and average server-to-client TCP payload throughput,
-          counting retransmitted payload segments.
+        - Computes the throughput for each packet and calculates total, average, and maximum throughput.
         - Calculates the efficiency of the connection.
         - Computes the smoothed RTT (SRTT) and its average.
         - Computes the RTT variance (RTTVAR) and its average.
@@ -97,9 +94,6 @@ def analyze_data(file : str, exp_name : str) -> ConnectionData :
     """
 
     packets = pd.read_csv(file)
-    if packets.empty:
-        raise ValueError("Cannot analyze an empty TCP capture.")
-
     data : ConnectionData = ConnectionData()
     bandwidth = ConnectionData.NOBWLIM_BANDWIDTH if exp_name == "nobwlim" else ConnectionData.BANDWIDTH
 
@@ -107,12 +101,7 @@ def analyze_data(file : str, exp_name : str) -> ConnectionData :
     data.exp_name = exp_name
 
     # DURATION
-    capture_start = packets['captureTime'].min()
-    capture_end = packets['captureTime'].max()
-    duration_seconds = float(capture_end - capture_start)
-    if duration_seconds <= 0:
-        raise ValueError("TCP capture duration must be greater than zero.")
-    data.duration = int(duration_seconds * 1000)
+    data.duration = int(packets['captureTime'].iloc[-1] * 1000)
     
     # RTT
     client_to_server = packets[(packets['ipsrc'].isin(ConnectionData.CLIENT_IP)) & (packets['ipdst'].isin(ConnectionData.SERVER_IP))]
@@ -143,14 +132,13 @@ def analyze_data(file : str, exp_name : str) -> ConnectionData :
             packets.at[index, 'throughput'] = int(min(row['rcwnd'] * 8 / 1000 / (row['rtt'] / 1000), bandwidth))
 
     data.throughput = packets['throughput'].tolist()
-
-    # TOTAL & AVERAGE SERVER-TO-CLIENT TCP PAYLOAD
-    total_payload_bytes = server_to_client['tcppayloadlen'].sum()
-    data.total_throughput = total_payload_bytes * 8 / 1000
-    data.average_throughput = data.total_throughput / duration_seconds
+    
+    # TOTAL THROUGHPUT
+    data.total_throughput = sum(data.throughput) / sum(data.rtt) * 1000
+    data.average_throughput = sum(data.throughput) / len(data.throughput)
 
     # MAX THROUGHPUT
-    data.max_throughput = max([throughput / rtt for throughput, rtt in zip(data.throughput, data.rtt) if rtt != 0])
+    data.max_throughput = max([throughput for throughput in data.throughput if throughput != 0])
     
     # AVERAGE USE
     packets = packets[packets['rtt'] != 0]
@@ -197,14 +185,258 @@ def analyze_data(file : str, exp_name : str) -> ConnectionData :
     
     return data
 
-def create_summary_table(folder: str, data: dict[str, ConnectionData]): #TODO: implement this --> to create a table as a summary
-    pass
+def create_summary_table(folder: str, data: dict[str, ConnectionData]):
+    experiments = [
+        (name, experiment)
+        for name, experiment in data.items()
+        if isinstance(experiment, ConnectionData)
+    ]
+    if not experiments:
+        raise ValueError("Cannot create a summary table without analyzed experiments.")
 
-def plot_single(filename : str, data : ConnectionData): #TODO: implement this --> to plot graphs for each experiment
-    pass
+    columns = [
+        "Experiment",
+        "Duration (ms)",
+        "Average receiver window (bytes)",
+        "Average throughput (kbit/s)",
+        "Total throughput (kbit)",
+        "Maximum throughput (kbit/s)",
+        "Average utilization (%)",
+        "Average RTT (ms)",
+        "Average SRTT (ms)",
+        "Average RTTVAR (ms)",
+        "Average RTO (ms)",
+    ]
+    rows = [
+        [
+            experiment.exp_name or name,
+            experiment.duration,
+            experiment.average_rcwnd,
+            experiment.average_throughput,
+            experiment.total_throughput,
+            experiment.max_throughput,
+            experiment.average_use,
+            experiment.average_rtt,
+            experiment.average_srtt,
+            experiment.average_rttvar,
+            experiment.average_rto,
+        ]
+        for name, experiment in experiments
+    ]
 
-def plot_multiple(folder : str, data : dict[str, ConnectionData]): #TODO: implement this --> to plot graphs for multiple experiments together
-    pass
+    os.makedirs(folder, exist_ok=True)
+    summary = pd.DataFrame(rows, columns=columns)
+    summary.to_csv(os.path.join(folder, "summary.csv"), index=False)
+
+    display_rows = [
+        [
+            str(value) if index == 0 else f"{value:.2f}"
+            for index, value in enumerate(row)
+        ]
+        for row in rows
+    ]
+    display_rows = [
+        [row[0], f"{int(rows[index][1])}"] + row[2:]
+        for index, row in enumerate(display_rows)
+    ]
+
+    fig, ax = plt.subplots(figsize=(19, max(3.5, 1.0 + len(rows) * 0.55)))
+    ax.axis("off")
+    ax.set_title("TCP experiment summary", fontsize=15, pad=18)
+    table = ax.table(
+        cellText=display_rows,
+        colLabels=columns,
+        cellLoc="center",
+        loc="center",
+    )
+    table.auto_set_font_size(False)
+    table.set_fontsize(8)
+    table.scale(1, 1.5)
+    fig.text(
+        0.5,
+        0.02,
+        "Values summarize each analyzed capture; throughput and timing units are shown in the column headings.",
+        ha="center",
+        fontsize=9,
+    )
+    fig.tight_layout(rect=(0, 0.05, 1, 0.95))
+    fig.savefig(os.path.join(folder, "summary.png"), dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_single(filename: str, data: ConnectionData):
+    output_path = filename if filename.lower().endswith(".png") else filename + ".png"
+    output_folder = os.path.dirname(output_path)
+    if output_folder:
+        os.makedirs(output_folder, exist_ok=True)
+
+    fig, axes = plt.subplots(3, 2, figsize=(14, 12))
+    axes = axes.flatten()
+    fig.suptitle(f"TCP connection analysis: {data.exp_name}", fontsize=16)
+
+    throughput_index = range(1, len(data.throughput) + 1)
+    axes[0].plot(throughput_index, data.throughput, color="tab:blue", linewidth=1)
+    axes[0].axhline(
+        data.average_throughput,
+        color="tab:orange",
+        linestyle="--",
+        label=f"Average: {data.average_throughput:.2f} kbit/s",
+    )
+    axes[0].set_title("Estimated throughput per packet")
+    axes[0].set_xlabel("Server-to-client packet index")
+    axes[0].set_ylabel("Throughput (kbit/s)")
+    axes[0].legend()
+
+    axes[1].plot(throughput_index, data.rcwnd, color="tab:green", linewidth=1)
+    axes[1].axhline(
+        data.average_rcwnd,
+        color="tab:red",
+        linestyle="--",
+        label=f"Average: {data.average_rcwnd:.2f} bytes",
+    )
+    axes[1].set_title("Receiver advertised window")
+    axes[1].set_xlabel("Server-to-client packet index")
+    axes[1].set_ylabel("Window (bytes)")
+    axes[1].legend()
+
+    rtt_index = range(1, len(data.rtt) + 1)
+    axes[2].plot(rtt_index, data.rtt, label="RTT", linewidth=1)
+    axes[2].plot(rtt_index, data.srtt, label="Smoothed RTT (SRTT)", linewidth=1)
+    axes[2].set_title("Round-trip time")
+    axes[2].set_xlabel("RTT sample index")
+    axes[2].set_ylabel("Time (ms)")
+    axes[2].legend()
+
+    axes[3].plot(rtt_index, data.rttvar, color="tab:purple", linewidth=1)
+    axes[3].set_title("Round-trip time variation (RTTVAR)")
+    axes[3].set_xlabel("RTT sample index")
+    axes[3].set_ylabel("Variation (ms)")
+
+    axes[4].plot(rtt_index, data.rto, color="tab:brown", linewidth=1)
+    axes[4].set_title("Retransmission timeout (RTO)")
+    axes[4].set_xlabel("RTT sample index")
+    axes[4].set_ylabel("Timeout (ms)")
+
+    axes[5].bar([data.exp_name], [data.average_use], color="tab:cyan")
+    axes[5].set_title("Average connection utilization")
+    axes[5].set_xlabel("Experiment")
+    axes[5].set_ylabel("Utilization (%)")
+    axes[5].text(
+        0,
+        data.average_use,
+        f" {data.average_use:.2f}%",
+        ha="center",
+        va="bottom",
+    )
+
+    for ax in axes:
+        ax.grid(True, alpha=0.3)
+    fig.text(
+        0.5,
+        0.01,
+        "X-axes use packet/sample indices because per-sample capture timestamps are not retained. "
+        "Dashed lines show the experiment-wide averages.",
+        ha="center",
+        fontsize=9,
+    )
+    fig.tight_layout(rect=(0, 0.04, 1, 0.95))
+    fig.savefig(output_path, dpi=160, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_multiple(folder: str, data: dict[str, ConnectionData]):
+    experiments = [
+        (name, experiment)
+        for name, experiment in data.items()
+        if isinstance(experiment, ConnectionData)
+    ]
+    if not experiments:
+        raise ValueError("Cannot plot comparisons without analyzed experiments.")
+
+    os.makedirs(folder, exist_ok=True)
+    fig, axes = plt.subplots(3, 2, figsize=(15, 13))
+    axes = axes.flatten()
+    fig.suptitle("TCP experiment comparison", fontsize=16)
+
+    for name, experiment in experiments:
+        label = experiment.exp_name or name
+        axes[0].plot(
+            range(1, len(experiment.throughput) + 1),
+            experiment.throughput,
+            linewidth=1,
+            label=label,
+        )
+        axes[1].plot(
+            range(1, len(experiment.rcwnd) + 1),
+            experiment.rcwnd,
+            linewidth=1,
+            label=label,
+        )
+        sample_index = range(1, len(experiment.rtt) + 1)
+        axes[2].plot(sample_index, experiment.rtt, linewidth=1, label=f"{label} RTT")
+        axes[2].plot(
+            sample_index,
+            experiment.srtt,
+            linewidth=1,
+            linestyle="--",
+            label=f"{label} SRTT",
+        )
+        axes[3].plot(
+            sample_index,
+            experiment.rttvar,
+            linewidth=1,
+            label=label,
+        )
+        axes[4].plot(
+            sample_index,
+            experiment.rto,
+            linewidth=1,
+            label=label,
+        )
+
+    axes[0].set_title("Estimated throughput")
+    axes[0].set_xlabel("Server-to-client packet index")
+    axes[0].set_ylabel("Throughput (kbit/s)")
+
+    axes[1].set_title("Receiver advertised window")
+    axes[1].set_xlabel("Server-to-client packet index")
+    axes[1].set_ylabel("Window (bytes)")
+
+    axes[2].set_title("RTT and smoothed RTT (SRTT)")
+    axes[2].set_xlabel("RTT sample index")
+    axes[2].set_ylabel("Time (ms)")
+
+    axes[3].set_title("Round-trip time variation (RTTVAR)")
+    axes[3].set_xlabel("RTT sample index")
+    axes[3].set_ylabel("Variation (ms)")
+
+    axes[4].set_title("Retransmission timeout (RTO)")
+    axes[4].set_xlabel("RTT sample index")
+    axes[4].set_ylabel("Timeout (ms)")
+
+    names = [experiment.exp_name or name for name, experiment in experiments]
+    utilization = [experiment.average_use for _, experiment in experiments]
+    axes[5].bar(names, utilization, color="tab:cyan")
+    axes[5].set_title("Average connection utilization")
+    axes[5].set_xlabel("Experiment")
+    axes[5].set_ylabel("Utilization (%)")
+    axes[5].tick_params(axis="x", rotation=30)
+
+    for ax in axes:
+        ax.grid(True, alpha=0.3)
+        if ax is not axes[5]:
+            ax.legend(fontsize=8)
+    fig.text(
+        0.5,
+        0.01,
+        "Each line represents one experiment; dashed RTT lines are smoothed RTT (SRTT). "
+        "X-axes are packet/sample indices, not elapsed time.",
+        ha="center",
+        fontsize=9,
+    )
+    fig.tight_layout(rect=(0, 0.04, 1, 0.95))
+    fig.savefig(os.path.join(folder, "comparison.png"), dpi=160, bbox_inches="tight")
+    plt.close(fig)
 
 if __name__ == "__main__":
     pcap_path = "./pcap/"
@@ -230,7 +462,7 @@ if __name__ == "__main__":
 
     try:
 
-        '''
+        ''' Run once for parsing the pcap files, then comment
         pcap_files = [f for f in os.listdir(pcap_path) if os.path.isfile(os.path.join(pcap_path, f))]
         for pcap_file in pcap_files:
             file_name = pcap_file.split('.')[0]
