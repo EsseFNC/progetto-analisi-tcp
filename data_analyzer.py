@@ -468,15 +468,16 @@ if __name__ == "__main__":
     }
 
     try:
+        # RICORDA DI SOSTITUIRE I VALORI DI COSTANDI COME BANDWITH E DELAY CON I TUOI
 
-        ''' Run once for parsing the pcap files, then comment
+        ''' RUNNARE UNA VOLTA PER FARE IL PARSING DEI FILE PCAP. POI COMMENTARE QUESTA PARTE DI CODICE.
+
+        '''
         pcap_files = [f for f in os.listdir(pcap_path) if os.path.isfile(os.path.join(pcap_path, f))]
         for pcap_file in pcap_files:
             file_name = pcap_file.split('.')[0]
             os.system(f"python pcapparser.py {os.path.join(pcap_path, pcap_file)} {os.path.join(data_path, file_name)}")
-            os.remove(os.path.join(data_path, file_name + ".xlsx"))
-        '''
-        
+            os.remove(os.path.join(data_path, file_name + ".xlsx"))        
         
         files = [f for f in os.listdir(data_path) if os.path.isfile(os.path.join(data_path, f))]
         for i, file in enumerate(files):
