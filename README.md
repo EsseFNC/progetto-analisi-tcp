@@ -51,7 +51,7 @@ Per scaricare i moduli necessare per parsare, calcolare e creare la varie tabell
 
 ## Prima di avviare lo script (`data_analyzer.py`):
 
-Assicurarsi di aver sostituito i FILE ESEMPIO (cioè i miei) nella cartella pcap con i vostri file esportati da wireshark, altrimenti lo script darà errore/produrrà risultati non congrui ai vostri dati
+Assicurarsi di aver sostituito i FILE ESEMPIO (cioè i miei) nella cartella `pcap` con i vostri file esportati da wireshark, altrimenti lo script darà errore/produrrà risultati non congrui ai vostri dati
 
 Date un'occhiata ai commenti nel main, in quanto ci sono linee guida fondamentali 
 per runnare il codice al primo colpo senza perderci tempo dietro (l'ha fatto copilot per noi, quindi
