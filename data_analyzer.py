@@ -229,15 +229,10 @@ def create_summary_table(folder: str, data: dict[str, ConnectionData]):
     summary.to_csv(os.path.join(folder, "summary.csv"), index=False)
 
     display_rows = [
-        [
-            str(value) if index == 0 else f"{value:.2f}"
-            for index, value in enumerate(row)
-        ]
+        [str(value) if index == 0 else (
+            str(int(value)) if index == 1 else f"{value:.2f}"
+        ) for index, value in enumerate(row)]
         for row in rows
-    ]
-    display_rows = [
-        [row[0], f"{int(rows[index][1])}"] + row[2:]
-        for index, row in enumerate(display_rows)
     ]
 
     fig, ax = plt.subplots(figsize=(19, max(3.5, 1.0 + len(rows) * 0.55)))
@@ -275,7 +270,13 @@ def plot_single(filename: str, data: ConnectionData):
     fig.suptitle(f"TCP connection analysis: {data.exp_name}", fontsize=16)
 
     throughput_index = range(1, len(data.throughput) + 1)
-    axes[0].plot(throughput_index, data.throughput, color="tab:blue", linewidth=1)
+    axes[0].plot(
+        throughput_index,
+        data.throughput,
+        color="tab:blue",
+        linewidth=1,
+        label="Per-packet estimate",
+    )
     axes[0].axhline(
         data.average_throughput,
         color="tab:orange",
@@ -287,7 +288,13 @@ def plot_single(filename: str, data: ConnectionData):
     axes[0].set_ylabel("Throughput (kbit/s)")
     axes[0].legend()
 
-    axes[1].plot(throughput_index, data.rcwnd, color="tab:green", linewidth=1)
+    axes[1].plot(
+        throughput_index,
+        data.rcwnd,
+        color="tab:green",
+        linewidth=1,
+        label="Advertised window",
+    )
     axes[1].axhline(
         data.average_rcwnd,
         color="tab:red",
